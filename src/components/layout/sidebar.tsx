@@ -2,90 +2,68 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Users,
-  FolderKanban,
-  Timer,
-  Receipt,
-  FileText,
-  UserCog,
-  Tags,
-  CalendarRange,
-  ListChecks,
-  CheckSquare,
-  Settings,
-} from "lucide-react";
+import { PanelLeftClose, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
-import type { Role } from "@/types/api";
-
-type NavItem = { href: string; label: string; icon: typeof Users; minRole?: "manager" | "admin" };
-type NavGroup = { title: string; items: NavItem[] };
-
-const groups: NavGroup[] = [
-  {
-    title: "Acompanhar",
-    items: [
-      { href: "/dashboard", label: "Painel", icon: LayoutDashboard },
-      { href: "/timesheet", label: "Apontamentos", icon: Timer },
-      { href: "/timesheet-week", label: "Planilha semanal", icon: CalendarRange },
-      { href: "/reports", label: "Relatório detalhado", icon: ListChecks },
-    ],
-  },
-  {
-    title: "Gerenciar",
-    items: [
-      { href: "/projects", label: "Projetos", icon: FolderKanban },
-      { href: "/clients", label: "Clientes", icon: Users },
-      { href: "/tags", label: "Etiquetas", icon: Tags },
-      { href: "/team", label: "Equipe", icon: UserCog, minRole: "admin" },
-    ],
-  },
-  {
-    title: "Financeiro",
-    items: [
-      { href: "/expenses", label: "Despesas", icon: Receipt },
-      { href: "/invoices", label: "Faturas", icon: FileText, minRole: "manager" },
-    ],
-  },
-  {
-    title: "Revisão",
-    items: [{ href: "/approvals", label: "Aprovações", icon: CheckSquare }],
-  },
-  {
-    title: "Configuração",
-    items: [{ href: "/settings", label: "Configurações", icon: Settings, minRole: "admin" }],
-  },
-];
-
-function allowed(item: NavItem, roles: Role[]): boolean {
-  if (!item.minRole) return true;
-  const isAdmin = roles.includes("OWNER") || roles.includes("ADMIN");
-  const isManager = isAdmin || roles.includes("MANAGER");
-  return item.minRole === "admin" ? isAdmin : isManager;
-}
+import { useUiStore } from "@/stores/ui-store";
+import { usePageAccess } from "@/features/access/use-page-access";
+import { NAV_ITEMS, GROUP_ORDER, allowedPageKeys } from "@/lib/nav";
 
 export function Sidebar() {
   const pathname = usePathname();
   const roles = useAuthStore((s) => s.user?.roles ?? []);
+  const collapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggle = useUiStore((s) => s.toggleSidebar);
+  const { data: access } = usePageAccess();
+
+  const allowed = allowedPageKeys(roles, access?.access);
+  const visible = NAV_ITEMS.filter((i) => allowed.has(i.key));
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
-      <div className="flex h-16 items-center gap-2 border-b px-5">
+    <aside
+      className={cn(
+        "hidden shrink-0 flex-col border-r bg-card transition-[width] duration-200 md:flex",
+        collapsed ? "w-16" : "w-64",
+      )}
+    >
+      <div className={cn("flex h-16 items-center border-b", collapsed ? "justify-center px-2" : "gap-2 px-5")}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="Cronos" className="h-10 w-10 object-contain" />
-        <span className="text-lg font-bold tracking-tight">Cronos</span>
+        <img src="/logo.png" alt="Cronos" className="h-10 w-10 shrink-0 object-contain" />
+        {!collapsed && <span className="flex-1 text-lg font-bold tracking-tight">Cronos</span>}
+        {!collapsed && (
+          <button
+            onClick={toggle}
+            className="text-muted-foreground hover:text-foreground"
+            title="Colapsar menu"
+            aria-label="Colapsar menu"
+          >
+            <PanelLeftClose className="h-5 w-5" />
+          </button>
+        )}
       </div>
-      <nav className="flex-1 space-y-5 overflow-y-auto p-3">
-        {groups.map((group) => {
-          const items = group.items.filter((i) => allowed(i, roles));
+
+      {collapsed && (
+        <button
+          onClick={toggle}
+          className="flex h-10 items-center justify-center border-b text-muted-foreground hover:text-foreground"
+          title="Expandir menu"
+          aria-label="Expandir menu"
+        >
+          <PanelLeft className="h-5 w-5" />
+        </button>
+      )}
+
+      <nav className={cn("flex-1 overflow-y-auto", collapsed ? "space-y-2 p-2" : "space-y-5 p-3")}>
+        {GROUP_ORDER.map((group) => {
+          const items = visible.filter((i) => i.group === group);
           if (!items.length) return null;
           return (
-            <div key={group.title} className="space-y-1">
-              <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {group.title}
-              </p>
+            <div key={group} className="space-y-1">
+              {!collapsed && (
+                <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group}
+                </p>
+              )}
               {items.map((item) => {
                 const active = pathname === item.href || pathname.startsWith(item.href + "/");
                 const Icon = item.icon;
@@ -93,15 +71,17 @@ export function Sidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    title={collapsed ? item.label : undefined}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                      "flex items-center gap-3 px-3 py-2 text-sm font-medium transition-colors",
+                      collapsed && "justify-center px-0",
                       active
                         ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                     )}
                   >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {!collapsed && item.label}
                   </Link>
                 );
               })}

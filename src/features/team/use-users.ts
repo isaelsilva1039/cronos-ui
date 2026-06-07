@@ -13,9 +13,10 @@ export interface CreateUserInput {
   roles: Role[];
 }
 
-export function useUsers() {
+export function useUsers(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ["users"],
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
       const { data } = await api.get<PageResponse<UserResponse>>("/api/v1/users", {
         params: { size: 100, sort: "name,asc" },
@@ -41,6 +42,7 @@ export interface UpdateUserInput {
   jobTitle?: string;
   hourlyCost?: number | null;
   active?: boolean;
+  restrictedAccess?: boolean;
   roles?: Role[];
 }
 

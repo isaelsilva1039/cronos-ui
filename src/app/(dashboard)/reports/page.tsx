@@ -5,8 +5,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Pagination } from "@/components/ui/pagination";
 import { formatCurrency, formatMinutes } from "@/lib/utils";
-import { useDetailedEntries } from "@/features/reports/use-reports";
+import { useDetailedEntries, useReportSummary } from "@/features/reports/use-reports";
 import { useProjects } from "@/features/projects/use-projects";
 import { useUsers } from "@/features/team/use-users";
 import { useWorkspaceSettings } from "@/features/workspace/use-workspace";
@@ -26,18 +27,22 @@ export default function ReportsPage() {
 
   const [projectId, setProjectId] = useState("");
   const [userId, setUserId] = useState("");
+  const [page, setPage] = useState(0);
   const range = useMemo(monthRange, []);
 
-  const { data: settings } = useWorkspaceSettings();
-  const currency = settings?.currency ?? "BRL";
-  const { data: projects } = useProjects();
-  const { data: users } = useUsers();
-  const { data, isLoading } = useDetailedEntries({
+  const filters = {
     from: range.from,
     to: range.to,
     projectId: projectId || undefined,
     userId: isManager ? userId || undefined : undefined,
-  });
+  };
+
+  const { data: settings } = useWorkspaceSettings();
+  const currency = settings?.currency ?? "BRL";
+  const { data: projects } = useProjects();
+  const { data: users } = useUsers({ enabled: isManager });
+  const { data, isLoading } = useDetailedEntries(filters, page);
+  const { data: summary } = useReportSummary(filters);
 
   const projectMap = useMemo(() => new Map((projects?.content ?? []).map((p) => [p.id, p])), [projects]);
   const userMap = useMemo(() => new Map((users?.content ?? []).map((u) => [u.id, u])), [users]);
@@ -50,8 +55,13 @@ export default function ReportsPage() {
     return (minutes / 60) * (rate || 0);
   };
 
-  const totalMinutes = rows.reduce((a, e) => a + e.durationMinutes, 0);
-  const totalValue = rows.reduce((a, e) => a + valueOf(e.projectId, e.durationMinutes, e.billable), 0);
+  // KPIs vem do resumo do periodo inteiro (nao apenas da pagina atual)
+  const totalCount = data?.totalElements ?? 0;
+  const totalMinutes = summary?.totalMinutes ?? 0;
+  const totalValue = (summary?.byProject ?? []).reduce(
+    (a, p) => a + (p.billableMinutes / 60) * (projectMap.get(p.projectId)?.hourlyRate ?? 0),
+    0,
+  );
 
   return (
     <div className="space-y-6">
@@ -65,7 +75,10 @@ export default function ReportsPage() {
         <div className="flex flex-wrap gap-2">
           <select
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => {
+              setProjectId(e.target.value);
+              setPage(0);
+            }}
             className="h-9 rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">Todos os projetos</option>
@@ -78,7 +91,10 @@ export default function ReportsPage() {
           {isManager && (
             <select
               value={userId}
-              onChange={(e) => setUserId(e.target.value)}
+              onChange={(e) => {
+                setUserId(e.target.value);
+                setPage(0);
+              }}
               className="h-9 rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Todo o time</option>
@@ -96,7 +112,7 @@ export default function ReportsPage() {
         <Card>
           <CardContent className="p-4">
             <p className="text-sm text-muted-foreground">Lançamentos</p>
-            <p className="text-2xl font-bold">{rows.length}</p>
+            <p className="text-2xl font-bold">{totalCount}</p>
           </CardContent>
         </Card>
         <Card>
@@ -161,6 +177,17 @@ export default function ReportsPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {data && (
+            <div className="px-3">
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalElements={data.totalElements}
+                size={data.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

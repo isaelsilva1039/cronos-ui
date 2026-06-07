@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
 import { formatMinutes } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import { useApprovals, useSubmitTimesheet, useReviewTimesheet } from "@/features/approvals/use-approvals";
@@ -37,10 +38,11 @@ export default function ApprovalsPage() {
   const roles = useAuthStore((s) => s.user?.roles ?? []);
   const isReviewer = roles.some((r) => ["OWNER", "ADMIN", "MANAGER"].includes(r));
 
-  const { data, isLoading } = useApprovals();
+  const [page, setPage] = useState(0);
+  const { data, isLoading } = useApprovals(undefined, page);
   const submit = useSubmitTimesheet();
   const review = useReviewTimesheet();
-  const { data: users } = useUsers();
+  const { data: users } = useUsers({ enabled: isReviewer });
   const userMap = useMemo(() => new Map((users?.content ?? []).map((u) => [u.id, u])), [users]);
 
   const wk = useMemo(weekRange, []);
@@ -170,6 +172,17 @@ export default function ApprovalsPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {data && (
+            <div className="px-3">
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalElements={data.totalElements}
+                size={data.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

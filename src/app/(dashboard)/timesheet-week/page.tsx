@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
@@ -10,24 +10,40 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMinutes } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import { useDetailedEntries } from "@/features/reports/use-reports";
-import { useCreateManualEntry } from "@/features/timesheet/use-time-entries";
+import {
+  useCreateManualEntry,
+  useDeleteTimeEntry,
+} from "@/features/timesheet/use-time-entries";
 import { useProjects } from "@/features/projects/use-projects";
+import type { TimeEntry } from "@/types/api";
 
 function startOfWeek(d: Date) {
   const day = (d.getDay() + 6) % 7;
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - day);
 }
 
+/** Minutos -> string de horas decimais (ex.: 90 -> "1.5", 60 -> "1"). */
+function minutesToHours(m: number): string {
+  if (!m) return "";
+  const h = m / 60;
+  return Number.isInteger(h) ? String(h) : h.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 export default function TimesheetWeekPage() {
   const [anchor, setAnchor] = useState(() => startOfWeek(new Date()));
   const { data: projects } = useProjects();
   const createEntry = useCreateManualEntry();
+  const deleteEntry = useDeleteTimeEntry();
 
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(anchor);
-    d.setDate(anchor.getDate() + i);
-    return d;
-  }), [anchor]);
+  const days = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(anchor);
+        d.setDate(anchor.getDate() + i);
+        return d;
+      }),
+    [anchor],
+  );
 
   const from = anchor.toISOString();
   const to = useMemo(() => {
@@ -37,72 +53,128 @@ export default function TimesheetWeekPage() {
   }, [anchor]);
 
   const { data, isLoading } = useDetailedEntries({ from, to });
-  const projectMap = useMemo(() => new Map((projects?.content ?? []).map((p) => [p.id, p])), [projects]);
 
-  // agrega minutos por projeto x dia (indice 0..6)
-  const grid = useMemo(() => {
-    const map = new Map<string, number[]>();
+  // entradas por celula projeto x dia
+  const cellEntries = useMemo(() => {
+    const map = new Map<string, TimeEntry[]>();
     for (const e of data?.content ?? []) {
       if (e.running) continue;
-      const idx = days.findIndex((d) => d.toDateString() === new Date(e.startedAt).toDateString());
+      const idx = days.findIndex(
+        (d) => d.toDateString() === new Date(e.startedAt).toDateString(),
+      );
       if (idx < 0) continue;
-      const arr = map.get(e.projectId) ?? [0, 0, 0, 0, 0, 0, 0];
-      arr[idx] += e.durationMinutes;
-      map.set(e.projectId, arr);
+      const key = `${e.projectId}:${idx}`;
+      const arr = map.get(key) ?? [];
+      arr.push(e);
+      map.set(key, arr);
     }
     return map;
   }, [data, days]);
 
+  // ref sempre com os dados mais recentes (evita usar cache velho dentro do save async)
+  const cellEntriesRef = useRef(cellEntries);
+  cellEntriesRef.current = cellEntries;
+
+  const cellMinutes = (projectId: string, idx: number) =>
+    (cellEntries.get(`${projectId}:${idx}`) ?? []).reduce((a, e) => a + e.durationMinutes, 0);
+
   const dayTotals = days.map((_, i) =>
-    Array.from(grid.values()).reduce((a, row) => a + row[i], 0),
+    (projects?.content ?? []).reduce((a, p) => a + cellMinutes(p.id, i), 0),
   );
   const grandTotal = dayTotals.reduce((a, b) => a + b, 0);
 
-  // formulario de nova linha
-  const [projectId, setProjectId] = useState("");
-  const [hours, setHours] = useState<string[]>(["", "", "", "", "", "", ""]);
+  // rascunho de edicao por celula (so existe enquanto o usuario digita)
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
 
-  // autosave: ao sair do campo, se houver projeto + horas, lança e limpa a celula
-  async function saveCell(i: number) {
-    const h = parseFloat((hours[i] || "").replace(",", "."));
-    if (!h || h <= 0) return;
-    if (!projectId) {
-      toast.error("Selecione um projeto antes de lançar");
+  async function saveCell(projectId: string, idx: number) {
+    const key = `${projectId}:${idx}`;
+    const raw = draft[key];
+    if (raw === undefined) return; // nada foi digitado
+    // usa os dados mais recentes para encontrar (e remover) o que ja existe nesse dia
+    const existing = cellEntriesRef.current.get(key) ?? [];
+    const currentMinutes = existing.reduce((a, e) => a + e.durationMinutes, 0);
+    const h = parseFloat((raw || "").replace(",", "."));
+    const newMinutes = !raw || isNaN(h) || h <= 0 ? 0 : Math.round(h * 60);
+
+    // sem mudanca real e sem duplicatas -> apenas descarta o rascunho
+    if (newMinutes === currentMinutes && existing.length <= 1) {
+      setDraft((d) => {
+        const { [key]: _, ...rest } = d;
+        return rest;
+      });
       return;
     }
-    const d = days[i];
-    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0);
-    const end = new Date(start.getTime() + h * 3600 * 1000);
+
+    setSavingKey(key);
     try {
-      await createEntry.mutateAsync({
-        projectId,
-        startedAt: start.toISOString(),
-        endedAt: end.toISOString(),
-        billable: true,
+      // substitui: remove os lancamentos anteriores dessa celula
+      for (const e of existing) {
+        await deleteEntry.mutateAsync(e.id);
+      }
+      if (newMinutes > 0) {
+        const d = days[idx];
+        const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0);
+        const end = new Date(start.getTime() + newMinutes * 60 * 1000);
+        await createEntry.mutateAsync({
+          projectId,
+          startedAt: start.toISOString(),
+          endedAt: end.toISOString(),
+          billable: true,
+        });
+      }
+      toast.success("Salvo");
+      setDraft((dd) => {
+        const { [key]: _, ...rest } = dd;
+        return rest;
       });
-      toast.success("Salvo automaticamente");
-      setHours((arr) => arr.map((v, j) => (j === i ? "" : v)));
     } catch (err) {
       toast.error(getApiErrorMessage(err));
+    } finally {
+      setSavingKey(null);
     }
   }
+
+  const projectRows = projects?.content ?? [];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Planilha semanal</h2>
-          <p className="text-sm text-muted-foreground">Lance horas por projeto em cada dia da semana.</p>
+          <p className="text-sm text-muted-foreground">
+            Lance horas por projeto em cada dia. O valor lançado fica salvo e visível.
+          </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" onClick={() => setAnchor((a) => { const n = new Date(a); n.setDate(a.getDate() - 7); return n; })}>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() =>
+              setAnchor((a) => {
+                const n = new Date(a);
+                n.setDate(a.getDate() - 7);
+                return n;
+              })
+            }
+          >
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-sm font-medium">
             {days[0].toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} —{" "}
             {days[6].toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}
           </span>
-          <Button variant="outline" size="icon" onClick={() => setAnchor((a) => { const n = new Date(a); n.setDate(a.getDate() + 7); return n; })}>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() =>
+              setAnchor((a) => {
+                const n = new Date(a);
+                n.setDate(a.getDate() + 7);
+                return n;
+              })
+            }
+          >
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
@@ -119,78 +191,80 @@ export default function TimesheetWeekPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="p-3 text-left text-xs font-semibold uppercase text-muted-foreground">Projeto</th>
+                  <th className="p-3 text-left text-xs font-semibold uppercase text-muted-foreground">
+                    Projeto
+                  </th>
                   {days.map((d, i) => (
-                    <th key={i} className="p-3 text-center text-xs font-semibold uppercase text-muted-foreground">
+                    <th
+                      key={i}
+                      className="p-3 text-center text-xs font-semibold uppercase text-muted-foreground"
+                    >
                       {d.toLocaleDateString("pt-BR", { weekday: "short" })}
                       <div className="font-normal">{d.getDate()}</div>
                     </th>
                   ))}
-                  <th className="p-3 text-right text-xs font-semibold uppercase text-muted-foreground">Total</th>
+                  <th className="p-3 text-right text-xs font-semibold uppercase text-muted-foreground">
+                    Total
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {(projects?.content ?? []).map((p) => {
-                  const row = grid.get(p.id) ?? [0, 0, 0, 0, 0, 0, 0];
-                  const rowTotal = row.reduce((a, b) => a + b, 0);
+                {projectRows.map((p) => {
+                  const locked = p.allowTimeEntry === false;
+                  const rowTotal = days.reduce((a, _, i) => a + cellMinutes(p.id, i), 0);
                   return (
                     <tr key={p.id} className="border-b">
                       <td className="p-3 font-medium">
                         {p.parentId ? <span className="text-muted-foreground">↳ </span> : null}
                         {p.name}
+                        {locked && (
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            (lançar no subprojeto)
+                          </span>
+                        )}
                       </td>
-                      {row.map((m, i) => (
-                        <td key={i} className="p-3 text-center text-muted-foreground">
-                          {m ? formatMinutes(m) : "—"}
-                        </td>
-                      ))}
-                      <td className="p-3 text-right font-semibold">{formatMinutes(rowTotal)}</td>
+                      {days.map((_, i) => {
+                        const key = `${p.id}:${i}`;
+                        const savedMin = cellMinutes(p.id, i);
+                        const value = draft[key] ?? minutesToHours(savedMin);
+                        const hasValue = savedMin > 0;
+                        return (
+                          <td key={i} className="p-2 text-center">
+                            <input
+                              value={value}
+                              disabled={locked || savingKey === key}
+                              onChange={(e) =>
+                                setDraft((d) => ({ ...d, [key]: e.target.value }))
+                              }
+                              onBlur={() => saveCell(p.id, i)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                              }}
+                              placeholder="—"
+                              inputMode="decimal"
+                              title={hasValue ? `${formatMinutes(savedMin)} lançado` : "Sem lançamento"}
+                              className={`h-9 w-16 border bg-card px-2 text-center text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+                                hasValue
+                                  ? "border-primary/40 font-semibold text-foreground"
+                                  : "border-input text-muted-foreground"
+                              }`}
+                            />
+                          </td>
+                        );
+                      })}
+                      <td className="p-3 text-right font-semibold">
+                        {rowTotal ? formatMinutes(rowTotal) : "—"}
+                      </td>
                     </tr>
                   );
                 })}
-                {!projects?.content.length && (
+                {!projectRows.length && (
                   <tr>
                     <td colSpan={9} className="py-6 text-center text-muted-foreground">
                       Nenhum projeto cadastrado. Crie um projeto primeiro em “Projetos”.
                     </td>
                   </tr>
                 )}
-
-                {/* nova linha */}
-                <tr className="bg-muted/30">
-                  <td className="p-2">
-                    <select
-                      value={projectId}
-                      onChange={(e) => setProjectId(e.target.value)}
-                      className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="">+ Projeto…</option>
-                      {projects?.content.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  {days.map((_, i) => (
-                    <td key={i} className="p-2">
-                      <input
-                        value={hours[i]}
-                        onChange={(e) => setHours((h) => h.map((v, j) => (j === i ? e.target.value : v)))}
-                        onBlur={() => saveCell(i)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                        }}
-                        placeholder="0"
-                        inputMode="decimal"
-                        className="h-9 w-16 border border-input bg-card px-2 text-center text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    </td>
-                  ))}
-                  <td className="p-2 text-right text-xs text-muted-foreground">
-                    {createEntry.isPending ? "salvando…" : "autosalva"}
-                  </td>
-                </tr>
               </tbody>
               <tfoot>
                 <tr className="border-t bg-muted/40 font-semibold">
@@ -207,7 +281,10 @@ export default function TimesheetWeekPage() {
           )}
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">As horas são lançadas a partir das 09:00 de cada dia.</p>
+      <p className="text-xs text-muted-foreground">
+        Digite as horas (ex.: 1.5) e saia do campo para salvar. Editar uma célula substitui o
+        lançamento daquele dia — sem duplicar.
+      </p>
     </div>
   );
 }

@@ -55,7 +55,8 @@ export default function SettingsPage() {
   if (isLoading) return <Skeleton className="h-96 w-full" />;
 
   return (
-    <form onSubmit={save} className="max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
+    <form onSubmit={save} className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Configurações do workspace</h2>
         <p className="text-sm text-muted-foreground">Definições aplicadas a todos os colaboradores da empresa.</p>
@@ -177,5 +178,6 @@ export default function SettingsPage() {
         {update.isPending ? "Salvando..." : "Salvar configurações"}
       </Button>
     </form>
+    </div>
   );
 }

@@ -1,14 +1,23 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { PageResponse, TimeEntry } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
+
+/** Invalida todas as queries que dependem de apontamentos (lista, planilha, relatorios, painel). */
+function invalidateTimeData(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ["time-entries"] });
+  qc.invalidateQueries({ queryKey: ["detailed-entries"] });
+  qc.invalidateQueries({ queryKey: ["report-summary"] });
+}
 
 export interface StartTimerInput {
   projectId: string;
   taskId?: string | null;
   description?: string;
   billable?: boolean;
+  tagIds?: string[];
 }
 
 export interface ManualEntryInput {
@@ -17,14 +26,21 @@ export interface ManualEntryInput {
   startedAt: string;
   endedAt: string;
   billable?: boolean;
+  tagIds?: string[];
 }
 
-export function useTimeEntries(params?: { projectId?: string; from?: string; to?: string }) {
+export function useTimeEntries(params?: {
+  projectId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+}) {
+  const { page = 0, ...filters } = params ?? {};
   return useQuery({
     queryKey: ["time-entries", params],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<TimeEntry>>("/api/v1/time-entries", {
-        params: { ...params, size: 50 },
+        params: { ...filters, page, size: DEFAULT_PAGE_SIZE },
       });
       return data;
     },
@@ -53,7 +69,7 @@ export function useStartTimer() {
       const { data } = await api.post<TimeEntry>("/api/v1/time-entries/start", input);
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["time-entries"] }),
+    onSuccess: () => invalidateTimeData(qc),
   });
 }
 

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { PageResponse, ReportSummary, TimeEntry } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 
 export interface ReportFilters {
   from?: string;
@@ -23,13 +24,19 @@ export function useReportSummary(filters: ReportFilters) {
   });
 }
 
-/** Apontamentos detalhados (quem lancou o que) com filtros. */
-export function useDetailedEntries(filters: ReportFilters) {
+/**
+ * Apontamentos detalhados (quem lancou o que) com filtros.
+ * Passe `page` para paginar (relatorio). Sem `page`, traz o periodo inteiro (planilha semanal).
+ */
+export function useDetailedEntries(filters: ReportFilters, page?: number) {
+  const paginated = page !== undefined;
   return useQuery({
-    queryKey: ["detailed-entries", filters],
+    queryKey: ["detailed-entries", filters, page],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<TimeEntry>>("/api/v1/time-entries", {
-        params: { ...filters, size: 200 },
+        params: paginated
+          ? { ...filters, page, size: DEFAULT_PAGE_SIZE }
+          : { ...filters, size: 200 },
       });
       return data;
     },

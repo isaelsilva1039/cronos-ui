@@ -56,7 +56,7 @@ export default function DashboardPage() {
     userId: isManager ? userId || undefined : undefined,
   });
   const { data: projects } = useProjects();
-  const { data: users } = useUsers();
+  const { data: users } = useUsers({ enabled: isManager });
 
   const projectMap = useMemo(
     () => new Map((projects?.content ?? []).map((p) => [p.id, p])),

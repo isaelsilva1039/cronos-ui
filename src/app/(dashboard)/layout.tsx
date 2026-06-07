@@ -6,26 +6,17 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { ThemeApplier } from "@/components/layout/theme-applier";
 import { useAuthStore } from "@/stores/auth-store";
-
-const TITLES: Record<string, string> = {
-  "/dashboard": "Painel",
-  "/timesheet": "Apontamentos",
-  "/reports": "Relatório detalhado",
-  "/projects": "Projetos",
-  "/clients": "Clientes",
-  "/team": "Equipe",
-  "/tags": "Etiquetas",
-  "/expenses": "Despesas",
-  "/invoices": "Faturas",
-  "/approvals": "Aprovações",
-  "/settings": "Configurações",
-};
+import { usePageAccess } from "@/features/access/use-page-access";
+import { NAV_ITEMS, allowedPageKeys, isAdminRole } from "@/lib/nav";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const roles = useAuthStore((s) => s.user?.roles ?? []);
   const [ready, setReady] = useState(false);
+
+  const { data: access, isLoading: accessLoading } = usePageAccess();
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -35,10 +26,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }, [isAuthenticated, router]);
 
+  // bloqueio de acesso por perfil: redireciona telas nao liberadas
+  const current = NAV_ITEMS.find(
+    (i) => pathname === i.href || pathname.startsWith(i.href + "/"),
+  );
+  const allowed = allowedPageKeys(roles, access?.access);
+  const accessKnown = isAdminRole(roles) || !accessLoading;
+
+  useEffect(() => {
+    if (!ready || !accessKnown) return;
+    if (current && !allowed.has(current.key)) {
+      const fallback = NAV_ITEMS.find((i) => allowed.has(i.key));
+      router.replace(fallback ? fallback.href : "/dashboard");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, accessKnown, current?.key, pathname]);
+
   if (!ready) return null;
 
-  const title =
-    Object.entries(TITLES).find(([key]) => pathname.startsWith(key))?.[1] ?? "Cronos";
+  const title = current?.label ?? "Cronos";
 
   return (
     <div className="flex h-screen overflow-hidden">

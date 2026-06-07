@@ -7,6 +7,7 @@ export interface UserResponse {
   jobTitle?: string | null;
   hourlyCost?: number | null;
   active: boolean;
+  restrictedAccess: boolean;
   roles: Role[];
 }
 
@@ -191,3 +192,40 @@ export interface ApiError {
   path: string;
   fields: { field: string; message: string }[];
 }
+
+// ---- Acesso por perfil ----
+export interface PageAccessResponse {
+  allPages: string[];
+  access: Partial<Record<Role, string[]>>;
+}
+
+// ---- Folgas (time off) ----
+export type TimeOffType = "VACATION" | "SICK" | "UNPAID" | "OTHER";
+export type TimeOffStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface TimeOff {
+  id: string;
+  userId: string;
+  type: TimeOffType;
+  startDate: string;
+  endDate: string;
+  days: number;
+  status: TimeOffStatus;
+  reason?: string | null;
+  reviewedById?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+}
+
+export const TIME_OFF_TYPE_LABELS: Record<TimeOffType, string> = {
+  VACATION: "Férias",
+  SICK: "Atestado",
+  UNPAID: "Não remunerada",
+  OTHER: "Outro",
+};
+
+export const TIME_OFF_STATUS_LABELS: Record<TimeOffStatus, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovada",
+  REJECTED: "Rejeitada",
+};

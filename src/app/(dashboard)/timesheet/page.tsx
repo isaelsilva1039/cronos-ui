@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
+import { TagPicker, TagBadges } from "@/components/ui/tag-picker";
 import { formatMinutes } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import { useProjects } from "@/features/projects/use-projects";
@@ -23,8 +25,9 @@ import {
 } from "@/features/timesheet/use-time-entries";
 
 export default function TimesheetPage() {
+  const [page, setPage] = useState(0);
   const { data: projects } = useProjects();
-  const { data: entries, isLoading } = useTimeEntries();
+  const { data: entries, isLoading } = useTimeEntries({ page });
   const { data: running } = useRunningTimer();
   const startTimer = useStartTimer();
   const stopTimer = useStopTimer();
@@ -32,6 +35,7 @@ export default function TimesheetPage() {
 
   const [projectId, setProjectId] = useState("");
   const [description, setDescription] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
 
   const projectName = (id: string) =>
     projects?.content.find((p) => p.id === id)?.name ?? "Projeto";
@@ -43,11 +47,12 @@ export default function TimesheetPage() {
       return;
     }
     startTimer.mutate(
-      { projectId, description: description || undefined },
+      { projectId, description: description || undefined, tagIds: tagIds.length ? tagIds : undefined },
       {
         onSuccess: () => {
           toast.success("Timer iniciado");
           setDescription("");
+          setTagIds([]);
         },
         onError: (err) => toast.error(getApiErrorMessage(err)),
       },
@@ -89,6 +94,10 @@ export default function TimesheetPage() {
             </div>
           ) : (
             <form onSubmit={handleStart} className="grid gap-4 sm:grid-cols-[200px_1fr_auto] sm:items-end">
+              <div className="space-y-2 sm:col-span-3">
+                <Label>Etiquetas</Label>
+                <TagPicker selected={tagIds} onChange={setTagIds} />
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="project">Projeto</Label>
                 <select
@@ -149,7 +158,10 @@ export default function TimesheetPage() {
                   entries.content.map((t) => (
                     <TableRow key={t.id}>
                       <TableCell className="font-medium">{projectName(t.projectId)}</TableCell>
-                      <TableCell className="text-muted-foreground">{t.description || "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {t.description || "—"}
+                        <TagBadges tagIds={t.tagIds} className="mt-1" />
+                      </TableCell>
                       <TableCell className="text-muted-foreground">
                         {new Date(t.startedAt).toLocaleString("pt-BR")}
                       </TableCell>
@@ -190,6 +202,17 @@ export default function TimesheetPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {entries && (
+            <div className="px-3">
+              <Pagination
+                page={entries.page}
+                totalPages={entries.totalPages}
+                totalElements={entries.totalElements}
+                size={entries.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

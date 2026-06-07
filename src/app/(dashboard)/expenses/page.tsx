@@ -11,13 +11,15 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
 import { formatCurrency } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import { useExpenses, useCreateExpense, useDeleteExpense } from "@/features/expenses/use-expenses";
 import { useProjects } from "@/features/projects/use-projects";
 
 export default function ExpensesPage() {
-  const { data, isLoading } = useExpenses();
+  const [page, setPage] = useState(0);
+  const { data, isLoading } = useExpenses(page);
   const { data: projects } = useProjects();
   const createExpense = useCreateExpense();
   const deleteExpense = useDeleteExpense();
@@ -191,6 +193,17 @@ export default function ExpensesPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {data && (
+            <div className="px-3">
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalElements={data.totalElements}
+                size={data.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

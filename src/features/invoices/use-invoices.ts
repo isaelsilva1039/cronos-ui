@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Invoice, PageResponse } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 
 export interface GenerateInvoiceInput {
   clientId: string;
@@ -12,12 +13,12 @@ export interface GenerateInvoiceInput {
   dueDate?: string;
 }
 
-export function useInvoices() {
+export function useInvoices(page = 0) {
   return useQuery({
-    queryKey: ["invoices"],
+    queryKey: ["invoices", page],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<Invoice>>("/api/v1/invoices", {
-        params: { size: 100, sort: "issueDate,desc" },
+        params: { page, size: DEFAULT_PAGE_SIZE, sort: "issueDate,desc" },
       });
       return data;
     },

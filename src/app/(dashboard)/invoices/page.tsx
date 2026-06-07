@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
 import { formatCurrency } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import {
@@ -42,7 +43,8 @@ function startOfMonth() {
 }
 
 export default function InvoicesPage() {
-  const { data, isLoading } = useInvoices();
+  const [page, setPage] = useState(0);
+  const { data, isLoading } = useInvoices(page);
   const { data: clients } = useClients();
   const generate = useGenerateInvoice();
   const requestNf = useRequestNf();
@@ -246,6 +248,17 @@ export default function InvoicesPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {data && (
+            <div className="px-3">
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalElements={data.totalElements}
+                size={data.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

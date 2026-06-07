@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Client, PageResponse } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 
 export interface ClientInput {
   name: string;
@@ -11,12 +12,19 @@ export interface ClientInput {
   notes?: string;
 }
 
-export function useClients(search?: string) {
+/** Sem `page`: lista ampla para selects. Com `page`: paginado para a tela de clientes. */
+export function useClients(search?: string, page?: number) {
+  const paginated = page !== undefined;
   return useQuery({
-    queryKey: ["clients", { search }],
+    queryKey: ["clients", { search, page }],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<Client>>("/api/v1/clients", {
-        params: { search, size: 100, sort: "name,asc" },
+        params: {
+          search,
+          page: paginated ? page : 0,
+          size: paginated ? DEFAULT_PAGE_SIZE : 100,
+          sort: "name,asc",
+        },
       });
       return data;
     },

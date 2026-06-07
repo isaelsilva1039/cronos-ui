@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Expense, PageResponse } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 
 export interface ExpenseInput {
   projectId?: string | null;
@@ -13,12 +14,12 @@ export interface ExpenseInput {
   billable?: boolean;
 }
 
-export function useExpenses() {
+export function useExpenses(page = 0) {
   return useQuery({
-    queryKey: ["expenses"],
+    queryKey: ["expenses", page],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<Expense>>("/api/v1/expenses", {
-        params: { size: 100 },
+        params: { page, size: DEFAULT_PAGE_SIZE, sort: "date,desc" },
       });
       return data;
     },

@@ -11,11 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/pagination";
 import { getApiErrorMessage } from "@/lib/api";
 import { useClients, useCreateClient, useDeleteClient } from "@/features/clients/use-clients";
 
 export default function ClientsPage() {
-  const { data, isLoading } = useClients();
+  const [page, setPage] = useState(0);
+  const { data, isLoading } = useClients(undefined, page);
   const createClient = useCreateClient();
   const deleteClient = useDeleteClient();
 
@@ -148,6 +150,17 @@ export default function ClientsPage() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {data && (
+            <div className="px-3">
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalElements={data.totalElements}
+                size={data.size}
+                onPageChange={setPage}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

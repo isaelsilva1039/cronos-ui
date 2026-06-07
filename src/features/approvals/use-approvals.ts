@@ -3,13 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { PageResponse, TimesheetSubmission } from "@/types/api";
+import { DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 
-export function useApprovals(status?: string) {
+export function useApprovals(status?: string, page = 0) {
   return useQuery({
-    queryKey: ["approvals", status],
+    queryKey: ["approvals", status, page],
     queryFn: async () => {
       const { data } = await api.get<PageResponse<TimesheetSubmission>>("/api/v1/approvals", {
-        params: { status: status || undefined, size: 100 },
+        params: { status: status || undefined, page, size: DEFAULT_PAGE_SIZE },
       });
       return data;
     },

@@ -14,12 +14,22 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/api";
 import { useUsers, useCreateUser, useUpdateUser } from "@/features/team/use-users";
 import { useAccessMatrix, useToggleProjectMember } from "@/features/projects/use-access";
+import { ProjectAccessTree } from "@/components/access/project-access-tree";
 import { ROLE_LABELS, type Role, type UserResponse } from "@/types/api";
 
 const ASSIGNABLE_ROLES: Role[] = ["ADMIN", "MANAGER", "MEMBER"];
 
+function isAdminLike(u: UserResponse) {
+  return u.roles.includes("OWNER") || u.roles.includes("ADMIN");
+}
+
+function isManager(u: UserResponse) {
+  return u.roles.includes("MANAGER");
+}
+
+/** Acesso total = OWNER/ADMIN, ou MANAGER sem restricao por projeto. */
 function hasFullAccess(u: UserResponse) {
-  return u.roles.includes("OWNER") || u.roles.includes("ADMIN") || u.roles.includes("MANAGER");
+  return isAdminLike(u) || (isManager(u) && !u.restrictedAccess);
 }
 
 export default function TeamPage() {
@@ -299,56 +309,72 @@ function EditUserForm({
 function UserAccessPanel({ user }: { user: UserResponse }) {
   const { data: matrix, isLoading } = useAccessMatrix();
   const toggle = useToggleProjectMember();
+  const updateUser = useUpdateUser();
 
-  if (hasFullAccess(user)) {
+  // OWNER/ADMIN: acesso total fixo
+  if (isAdminLike(user)) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <KeyRound className="h-4 w-4" />
-        {ROLE_LABELS[user.roles.includes("OWNER") ? "OWNER" : user.roles.includes("ADMIN") ? "ADMIN" : "MANAGER"]} tem
-        acesso a todos os projetos e subprojetos.
+        {ROLE_LABELS[user.roles.includes("OWNER") ? "OWNER" : "ADMIN"]} tem acesso a todos os
+        projetos e subprojetos.
       </p>
     );
   }
 
-  if (isLoading) return <Skeleton className="h-20 w-full" />;
+  const manager = isManager(user);
+
+  function setRestricted(restricted: boolean) {
+    updateUser.mutate(
+      { id: user.id, data: { restrictedAccess: restricted } },
+      { onError: (err) => toast.error(getApiErrorMessage(err)) },
+    );
+  }
 
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Liberar projetos e subprojetos para {user.name}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {matrix?.map((p) => {
-          const granted = p.memberIds.includes(user.id);
-          return (
-            <label
-              key={p.id}
-              className={cn(
-                "flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm",
-                p.parentId && "ml-4",
-                granted ? "border-primary bg-accent" : "bg-card",
-              )}
-            >
-              <input
-                type="checkbox"
-                checked={granted}
-                onChange={(e) =>
-                  toggle.mutate(
-                    { projectId: p.id, userId: user.id, grant: e.target.checked },
-                    { onError: (err) => toast.error(getApiErrorMessage(err)) },
-                  )
-                }
-              />
-              {p.parentId ? "↳ " : ""}
-              {p.name}
-            </label>
-          );
-        })}
-        {!matrix?.length && <p className="text-sm text-muted-foreground">Nenhum projeto cadastrado.</p>}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Liberar um projeto pai concede acesso automatico aos seus subprojetos.
-      </p>
+    <div className="space-y-3">
+      {manager && (
+        <label className="flex items-center gap-2 border bg-card px-3 py-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[hsl(var(--primary))]"
+            checked={user.restrictedAccess}
+            disabled={updateUser.isPending}
+            onChange={(e) => setRestricted(e.target.checked)}
+          />
+          <span>
+            Restringir este gerente a projetos específicos
+            <span className="block text-xs text-muted-foreground">
+              Desmarcado, o gerente vê e gerencia todos os projetos.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {manager && !user.restrictedAccess ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <KeyRound className="h-4 w-4" />
+          Gerente com acesso a todos os projetos e subprojetos.
+        </p>
+      ) : isLoading ? (
+        <Skeleton className="h-20 w-full" />
+      ) : (
+        <>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Liberar projetos e subprojetos para {user.name}
+          </p>
+          <ProjectAccessTree
+            items={matrix ?? []}
+            userId={user.id}
+            onToggle={(projectId, grant) =>
+              toggle.mutate(
+                { projectId, userId: user.id, grant },
+                { onError: (err) => toast.error(getApiErrorMessage(err)) },
+              )
+            }
+          />
+        </>
+      )}
     </div>
   );
 }
